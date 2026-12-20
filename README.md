@@ -1,10 +1,10 @@
 # staubli_driver_ros2
 
-[![Build (jazzy)](https://github.com/ICube-Robotics/staubli_driver_ros2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ICube-Robotics/staubli_driver_ros2/actions/workflows/ci.yml)
+[![Build (lyrical)](https://github.com/ICube-Robotics/staubli_driver_ros2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ICube-Robotics/staubli_driver_ros2/actions/workflows/ci.yml)
 
 ROS2 stack to control Staubli robots using [ros2_control](https://github.com/ros-controls/ros2_control).
 
-Current developments are based on the jazzy ROS 2 distribution (Ubuntu 24.04 LTS).
+This branch targets the lyrical ROS 2 distribution (Ubuntu 26.04 LTS). The upstream ICube repository targets jazzy (Ubuntu 24.04 LTS).
 The driver is designed for Staubli robot with CS9 controllers, older versions are not supported.
 To date, only position control is supported. More control modes (velocity and hand-guiding) as well as diagnostics support will be included in subsequent releases.
 
@@ -33,7 +33,7 @@ This software is provided "as is" without any warranties. The authors or distrib
 ### Install the ROS2 driver
 
 ```bash
-source /opt/ros/jazzy/setup.bash
+source /opt/ros/lyrical/setup.bash
 
 mkdir ~/ros2_ws/src
 cd ~/ros2_ws/src

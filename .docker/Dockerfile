@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 
-ARG ROS_DISTRO=jazzy
+ARG ROS_DISTRO=lyrical
 
 FROM osrf/ros:${ROS_DISTRO}-desktop-full
 
-ARG ROS_DISTRO=jazzy
+ARG ROS_DISTRO=lyrical
 
 # Create workspace
 WORKDIR /ws

@@ -32,4 +32,4 @@ jobs:
           tags: ghcr.io/icube-robotics/staubli_driver_ros2:${{ github.ref_name }}
           # Pass build arguments:
           build-args: |
-            ROS_DISTRO=jazzy
+            ROS_DISTRO=lyrical

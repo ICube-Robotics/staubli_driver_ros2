@@ -149,7 +149,13 @@ def generate_launch_description():
     load_joint_state_broadcaster = Node(
         package="controller_manager",
         executable="spawner",
-        arguments=["joint_state_broadcaster", "--controller-manager", "/controller_manager"],
+        arguments=[
+            "joint_state_broadcaster",
+            "--controller-manager",
+            "/controller_manager",
+            "--param-file",
+            controllers,
+        ],
     )
 
     # Load controllers
@@ -169,6 +175,10 @@ def generate_launch_description():
                 controller_name,
                 "--controller-manager",
                 "/controller_manager",
+                # Since Lyrical, the controller manager no longer forwards its parameter
+                # file to the controllers: pass it explicitly to each spawner.
+                "--param-file",
+                controllers,
                 "--inactive",
             ],
         )

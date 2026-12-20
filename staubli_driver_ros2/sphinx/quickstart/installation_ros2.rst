@@ -12,14 +12,14 @@ Ideally, use a RT kernel for better performance.
 Installation
 *************
 
-1. Install the ROS2 distribution (current dev. based on ``ros2 jazzy``).
-See the `official documentation <https://docs.ros.org/en/jazzy/Installation.html>`_ for ROS2 installation steps.
+1. Install the ROS2 distribution (current dev. based on ``ros2 lyrical``).
+See the `official documentation <https://docs.ros.org/en/lyrical/Installation.html>`_ for ROS2 installation steps.
 
 2. Source the ROS2 environment:
 
 .. code-block:: bash
 
-    source /opt/ros/jazzy/setup.bash
+    source /opt/ros/lyrical/setup.bash
 
 3. Prepare the workspace and install dependencies
 

@@ -7,7 +7,7 @@ Staubli ROS2 Driver Stack
 
 This package provides a ROS2 driver for Staubli robots, enabling integration and control within ROS2-based applications.
 
-Current developments are based on the **jazzy** ROS 2 distribution (Ubuntu 24.04 LTS).
+Current developments are based on the **lyrical** ROS 2 distribution (Ubuntu 26.04 LTS).
 The driver is designed for Staubli robot with CS9 controllers, older versions are not supported.
 To date, only position control is supported.
 More control modes (velocity and hand-guiding) as well as diagnostics support will be included in subsequent releases.

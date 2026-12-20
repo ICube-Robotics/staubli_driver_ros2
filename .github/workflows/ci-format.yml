@@ -12,7 +12,7 @@ jobs:
     name: Format
     runs-on: ubuntu-latest
     container:
-      image: ros:jazzy-ros-base
+      image: ros:lyrical-ros-base
     steps:
     - uses: actions/checkout@v7
     - name: Configure git safe directory
@@ -21,4 +21,4 @@ jobs:
       run: |
         apt-get update && apt-get install -y pre-commit
     - name: Run pre-commit
-      run: . /opt/ros/jazzy/setup.sh && pre-commit run --all-files
+      run: . /opt/ros/lyrical/setup.sh && pre-commit run --all-files

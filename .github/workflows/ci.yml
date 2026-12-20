@@ -11,11 +11,11 @@ jobs:
   build_and_test:
     runs-on: ubuntu-latest
     container:
-      image: rostooling/setup-ros-docker:ubuntu-noble-latest
+      image: rostooling/setup-ros-docker:ubuntu-resolute-latest
     steps:
       - uses: actions/checkout@v7
       - name: Allow pip to install packages
         run: printf "[install]\nbreak-system-packages = true\n" | sudo tee -a /etc/pip.conf
       - uses: ros-tooling/action-ros-ci@0.4.8
         with:
-          target-ros2-distro: jazzy
+          target-ros2-distro: lyrical

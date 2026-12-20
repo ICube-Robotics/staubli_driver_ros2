@@ -33,4 +33,6 @@ joint_trajectory_controller:
 
     constraints:
       stopped_velocity_tolerance: 0.01
-      goal_time: 0.0
+      # Since Lyrical, 0.0 means "no grace period" (goal must be reached exactly on time).
+      # A negative value keeps the previous Jazzy behavior (no time constraint on the goal).
+      goal_time: -1.0
