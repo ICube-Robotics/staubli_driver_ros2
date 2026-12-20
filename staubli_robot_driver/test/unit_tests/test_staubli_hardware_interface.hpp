@@ -126,22 +126,55 @@ protected:
       joint.name = "joint_" + std::to_string(i);
       joint.type = "joint";
 
-      // Add position command interface
-      hardware_interface::InterfaceInfo pos_cmd;
-      pos_cmd.name = "position";
-      joint.command_interfaces.push_back(pos_cmd);
+      // Command interfaces (position, velocity, acceleration for limits only)
+      for (const auto & name : {"position", "velocity", "acceleration"}) {
+        hardware_interface::InterfaceInfo cmd;
+        cmd.name = name;
+        joint.command_interfaces.push_back(cmd);
+      }
 
-      // Add position and velocity state interfaces
-      hardware_interface::InterfaceInfo pos_state;
-      pos_state.name = "position";
-      joint.state_interfaces.push_back(pos_state);
-
-      hardware_interface::InterfaceInfo vel_state;
-      vel_state.name = "velocity";
-      joint.state_interfaces.push_back(vel_state);
+      // State interfaces (position, velocity, effort)
+      for (const auto & name : {"position", "velocity", "effort"}) {
+        hardware_interface::InterfaceInfo state;
+        state.name = name;
+        joint.state_interfaces.push_back(state);
+      }
 
       info.joints.push_back(joint);
     }
+
+    // Supervision GPIO (as declared in staubli.r2c.xacro)
+    hardware_interface::ComponentInfo supervision;
+    supervision.name = "supervision";
+    supervision.type = "gpio";
+    for (const auto & name : {
+        "operation_mode", "operation_mode_status", "safety_status", "control_sequence_delay",
+        "brakes_released", "motion_possible", "in_motion", "in_error", "estop_pressed",
+        "wait_for_ack"})
+    {
+      hardware_interface::InterfaceInfo state;
+      state.name = name;
+      supervision.state_interfaces.push_back(state);
+    }
+    info.gpios.push_back(supervision);
+
+    // IO GPIO (as declared in staubli_r2c_gpios.xacro)
+    hardware_interface::ComponentInfo gpio;
+    gpio.name = "gpio";
+    gpio.type = "gpio";
+    auto add_numbered = [](std::vector<hardware_interface::InterfaceInfo> & interfaces,
+        const std::string & prefix, size_t count) {
+        for (size_t i = 0; i < count; ++i) {
+          hardware_interface::InterfaceInfo itf;
+          itf.name = prefix + std::to_string(i);
+          interfaces.push_back(itf);
+        }
+      };
+    add_numbered(gpio.state_interfaces, "digital_input_", 16);
+    add_numbered(gpio.state_interfaces, "analog_input_", 2);
+    add_numbered(gpio.command_interfaces, "digital_output_", 16);
+    add_numbered(gpio.command_interfaces, "analog_output_", 2);
+    info.gpios.push_back(gpio);
 
     // Add hardware parameters
     info.hardware_parameters["robot_prefix"] = "";
@@ -168,6 +201,25 @@ protected:
     // For basic tests, we don't need to set executor or logger
     return params;
   }
+  /**
+   * @brief Initialize the hardware interface and let it create its interfaces, as the
+   * ros2_control resource manager does before configuring a component.
+   */
+  template<typename HardwareT>
+  bool init_and_export(
+    HardwareT & hw,
+    std::vector<hardware_interface::StateInterface::ConstSharedPtr> & state_interfaces,
+    std::vector<hardware_interface::CommandInterface::SharedPtr> & command_interfaces)
+  {
+    auto params = createParams();
+    if (hw.on_init(params) != hardware_interface::CallbackReturn::SUCCESS) {
+      return false;
+    }
+    state_interfaces = hw.on_export_state_interfaces();
+    command_interfaces = hw.on_export_command_interfaces();
+    return true;
+  }
+
   // Mock robot instance
   std::unique_ptr<staubli_robot_driver::MockRobotServer> mock_robot_;
   std::thread mock_robot_thread_;
@@ -183,12 +235,12 @@ protected:
 
 
 bool read_state_interface(
-  const std::vector<hardware_interface::StateInterface>& state_interfaces,
+  const std::vector<hardware_interface::StateInterface::ConstSharedPtr>& state_interfaces,
   const std::string& name, double& value)
 {
   for (const auto& interface : state_interfaces) {
-    if (interface.get_name() == name) {
-      const auto opt_value = interface.get_optional<double>();
+    if (interface->get_name() == name) {
+      const auto opt_value = interface->get_optional<double>();
       if (!opt_value) {
         return false;
       }

@@ -20,6 +20,7 @@
 #include <rclcpp/clock.hpp>
 #include <rclcpp/duration.hpp>
 #include <rclcpp/logging.hpp>
+#include <rclcpp/utilities.hpp>
 
 namespace staubli_robot_driver {
 

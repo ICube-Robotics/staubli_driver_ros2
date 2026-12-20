@@ -20,6 +20,7 @@
 // C++
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 // ROS2
@@ -61,10 +62,6 @@ public:
     hardware_interface::CallbackReturn
     on_error (const rclcpp_lifecycle::State& previous_state) final;
 
-    std::vector<hardware_interface::StateInterface> export_state_interfaces() final;
-
-    std::vector<hardware_interface::CommandInterface> export_command_interfaces() final;
-
     hardware_interface::return_type
     read(const rclcpp::Time& time, const rclcpp::Duration& period) final;
 
@@ -85,6 +82,25 @@ private:
 
     /// Update the internal state from the robot driver
     bool update_state(const RobotStateMessage& state_msg);
+
+    /**
+     * @brief Bind the state / command interfaces created by ros2_control (from the URDF
+     * <ros2_control> tag) to the internal buffers of this class.
+     *
+     * Since ros2_control Lyrical, hardware components no longer export raw pointers: the
+     * framework owns the interface handles. The handles are looked up once here (non-RT)
+     * and then synchronized with the internal buffers in read() / write().
+     */
+    bool bind_interfaces();
+
+    /// Copy the internal state buffers into the ros2_control state interfaces
+    void push_states();
+
+    /// Copy the ros2_control command interfaces into the internal command buffers
+    void pull_commands();
+
+    /// Copy the internal command buffers into the ros2_control command interfaces
+    void push_commands();
 
 private:
     /// Robot driver instance
@@ -148,6 +164,14 @@ private:
     // GPIO command
     std::vector<double> hw_digital_output_commands_;   ///< Current digital output commands
     std::vector<double> hw_analog_output_commands_;  ///< Current analog output commands
+
+    /// ros2_control state handles and the internal buffer they mirror
+    std::vector<std::pair<hardware_interface::StateInterface::SharedPtr, const double *>>
+    state_bindings_;
+
+    /// ros2_control command handles and the internal buffer they mirror
+    std::vector<std::pair<hardware_interface::CommandInterface::SharedPtr, double *>>
+    command_bindings_;
 };
 
 }  // namespace staubli_robot_driver

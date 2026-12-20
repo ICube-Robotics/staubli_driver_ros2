@@ -19,8 +19,9 @@
 #include <cmath>
 
 #include <limits>
-#include <vector>
 #include <string>
+#include <tuple>
+#include <vector>
 
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -143,6 +144,11 @@ hardware_interface::CallbackReturn StaubliHardwareInterface::on_configure(
 {
     RCLCPP_DEBUG(rclcpp::get_logger("StaubliHardwareInterface"), "Configuring hardware interface");
 
+    // Bind ros2_control interface handles (created by the framework from the URDF)
+    if (!bind_interfaces()) {
+        return hardware_interface::CallbackReturn::ERROR;
+    }
+
     // Parse HW parameters
     std::string robot_ip = "";
     int control_port = 0;
@@ -243,153 +249,126 @@ hardware_interface::CallbackReturn StaubliHardwareInterface::on_error (
     return hardware_interface::CallbackReturn::SUCCESS;
 }
 
-std::vector<hardware_interface::StateInterface> StaubliHardwareInterface::export_state_interfaces()
+bool StaubliHardwareInterface::bind_interfaces()
 {
-  std::vector<hardware_interface::StateInterface> state_interfaces;
+  state_bindings_.clear();
+  command_bindings_.clear();
+
+  const auto logger = rclcpp::get_logger("StaubliHardwareInterface");
 
   std::string robot_prefix = "";
-  try {
-    robot_prefix = info_.hardware_parameters.at("robot_prefix");
-  } catch (const std::exception& e) {
-    RCLCPP_ERROR(rclcpp::get_logger("StaubliHardwareInterface"),
-        "Failed to get robot_prefix parameter: %s", e.what());
+  auto it = info_.hardware_parameters.find("robot_prefix");
+  if (it != info_.hardware_parameters.end()) {
+    robot_prefix = it->second;
   }
 
-  // Export joint state interfaces
+  // Bind a state interface if it is declared in the robot description
+  auto bind_state = [&](const std::string & name, const double * buffer, bool required) {
+      if (!has_state(name)) {
+        if (required) {
+          RCLCPP_ERROR(logger, "Missing required state interface '%s' in the robot description",
+            name.c_str());
+          return false;
+        }
+        RCLCPP_DEBUG(logger, "State interface '%s' not declared, skipped", name.c_str());
+        return true;
+      }
+      state_bindings_.emplace_back(get_state_interface_handle(name), buffer);
+      return true;
+    };
+
+  // Bind a command interface if it is declared in the robot description
+  auto bind_command = [&](const std::string & name, double * buffer, bool required) {
+      if (!has_command(name)) {
+        if (required) {
+          RCLCPP_ERROR(logger, "Missing required command interface '%s' in the robot description",
+            name.c_str());
+          return false;
+        }
+        RCLCPP_DEBUG(logger, "Command interface '%s' not declared, skipped", name.c_str());
+        return true;
+      }
+      command_bindings_.emplace_back(get_command_interface_handle(name), buffer);
+      return true;
+    };
+
+  bool ok = true;
+
+  // Joints
   for (size_t i = 0; i < num_joints_; ++i) {
-    const auto & joint_info = info_.joints[i];
+    const std::string & joint = info_.joints[i].name;
+    ok &= bind_state(joint + "/" + hardware_interface::HW_IF_POSITION,
+        &hw_joint_positions_[i], true);
+    ok &= bind_state(joint + "/" + hardware_interface::HW_IF_VELOCITY,
+        &hw_joint_velocities_[i], false);
+    ok &= bind_state(joint + "/" + hardware_interface::HW_IF_EFFORT,
+        &hw_joint_efforts_[i], false);
 
-    state_interfaces.emplace_back(hardware_interface::StateInterface(
-      joint_info.name, hardware_interface::HW_IF_POSITION, &hw_joint_positions_[i]));
-
-    state_interfaces.emplace_back(hardware_interface::StateInterface(
-      joint_info.name, hardware_interface::HW_IF_VELOCITY, &hw_joint_velocities_[i]));
-
-    state_interfaces.emplace_back(hardware_interface::StateInterface(
-      joint_info.name, hardware_interface::HW_IF_EFFORT, &hw_joint_efforts_[i]));
+    ok &= bind_command(joint + "/" + hardware_interface::HW_IF_POSITION,
+        &hw_joint_position_commands_[i], true);
+    ok &= bind_command(joint + "/" + hardware_interface::HW_IF_VELOCITY,
+        &hw_joint_velocity_commands_[i], false);
+    // TODO(anyone): remove once acc. limits from r2c config are supported
+    ok &= bind_command(joint + "/" + hardware_interface::HW_IF_ACCELERATION,
+        &hw_joint_acceleration_commands_[i], false);
   }
 
-  // Export supervision GPIO state interfaces
-  const std::string gpio_supervision_prefix = robot_prefix + "supervision";
+  // Supervision GPIO
+  const std::string sup = robot_prefix + "supervision/";
+  ok &= bind_state(sup + "operation_mode", &supervision_gpio_copy_.operation_mode, false);
+  ok &= bind_state(sup + "operation_mode_status",
+      &supervision_gpio_copy_.operation_mode_status, false);
+  ok &= bind_state(sup + "safety_status", &supervision_gpio_copy_.safety_status, false);
+  ok &= bind_state(sup + "control_sequence_delay",
+      &supervision_gpio_copy_.control_sequence_delay, false);
+  ok &= bind_state(sup + "brakes_released", &supervision_gpio_copy_.brakes_released, false);
+  ok &= bind_state(sup + "motion_possible", &supervision_gpio_copy_.motion_possible, false);
+  ok &= bind_state(sup + "in_motion", &supervision_gpio_copy_.in_motion, false);
+  ok &= bind_state(sup + "in_error", &supervision_gpio_copy_.in_error, false);
+  ok &= bind_state(sup + "estop_pressed", &supervision_gpio_copy_.estop_pressed, false);
+  ok &= bind_state(sup + "wait_for_ack", &supervision_gpio_copy_.wait_for_ack, false);
 
-  state_interfaces.emplace_back(hardware_interface::StateInterface(
-        gpio_supervision_prefix, "operation_mode",
-        &supervision_gpio_copy_.operation_mode));
-
-  state_interfaces.emplace_back(hardware_interface::StateInterface(
-        gpio_supervision_prefix, "operation_mode_status",
-        &supervision_gpio_copy_.operation_mode_status));
-
-  state_interfaces.emplace_back(hardware_interface::StateInterface(
-        gpio_supervision_prefix, "safety_status",
-        &supervision_gpio_copy_.safety_status));
-
-  state_interfaces.emplace_back(hardware_interface::StateInterface(
-        gpio_supervision_prefix, "control_sequence_delay",
-        &supervision_gpio_copy_.control_sequence_delay));
-
-  state_interfaces.emplace_back(hardware_interface::StateInterface(
-        gpio_supervision_prefix, "brakes_released",
-        &supervision_gpio_copy_.brakes_released));
-
-  state_interfaces.emplace_back(hardware_interface::StateInterface(
-        gpio_supervision_prefix, "motion_possible",
-        &supervision_gpio_copy_.motion_possible));
-
-  state_interfaces.emplace_back(hardware_interface::StateInterface(
-        gpio_supervision_prefix, "in_motion",
-        &supervision_gpio_copy_.in_motion));
-
-  state_interfaces.emplace_back(hardware_interface::StateInterface(
-        gpio_supervision_prefix, "in_error",
-        &supervision_gpio_copy_.in_error));
-
-  state_interfaces.emplace_back(hardware_interface::StateInterface(
-        gpio_supervision_prefix, "estop_pressed",
-        &supervision_gpio_copy_.estop_pressed));
-
-  state_interfaces.emplace_back(hardware_interface::StateInterface(
-        gpio_supervision_prefix, "wait_for_ack",
-        &supervision_gpio_copy_.wait_for_ack));
-
-  // Export GPIO state interfaces
+  // IO GPIO
+  const std::string gpio = robot_prefix + "gpio/";
   for (size_t i = 0; i < hw_digital_inputs_.size(); ++i) {
-    state_interfaces.emplace_back(hardware_interface::StateInterface(
-      robot_prefix + "gpio",
-      "digital_input_" + std::to_string(i), &hw_digital_inputs_[i]
-    ));
+    ok &= bind_state(gpio + "digital_input_" + std::to_string(i), &hw_digital_inputs_[i], false);
   }
-
   for (size_t i = 0; i < hw_analog_inputs_.size(); ++i) {
-    state_interfaces.emplace_back(hardware_interface::StateInterface(
-      robot_prefix + "gpio",
-      "analog_input_" + std::to_string(i), &hw_analog_inputs_[i]
-    ));
+    ok &= bind_state(gpio + "analog_input_" + std::to_string(i), &hw_analog_inputs_[i], false);
+  }
+  for (size_t i = 0; i < hw_digital_output_commands_.size(); ++i) {
+    ok &= bind_command(gpio + "digital_output_" + std::to_string(i),
+        &hw_digital_output_commands_[i], false);
+  }
+  for (size_t i = 0; i < hw_analog_output_commands_.size(); ++i) {
+    ok &= bind_command(gpio + "analog_output_" + std::to_string(i),
+        &hw_analog_output_commands_[i], false);
   }
 
-  /*
-  for (size_t i = 0; i < hw_digital_outputs_.size(); ++i) {
-    state_interfaces.emplace_back(hardware_interface::StateInterface(
-      robot_prefix + "gpio",
-      "digital_output_" + std::to_string(i), &hw_digital_outputs_[i]
-    ));
-  }
-
-  for (size_t i = 0; i < hw_analog_outputs_.size(); ++i) {
-    state_interfaces.emplace_back(hardware_interface::StateInterface(
-      robot_prefix + "gpio",
-      "analog_output_" + std::to_string(i), &hw_analog_outputs_[i]
-    ));
-  }
-  */
-  return state_interfaces;
+  RCLCPP_INFO(logger, "Bound %zu state interfaces and %zu command interfaces",
+    state_bindings_.size(), command_bindings_.size());
+  return ok;
 }
 
-std::vector<hardware_interface::CommandInterface>
-StaubliHardwareInterface::export_command_interfaces()
+void StaubliHardwareInterface::push_states()
 {
-  std::vector<hardware_interface::CommandInterface> command_interfaces;
-
-  std::string robot_prefix = "";
-  try {
-    robot_prefix = info_.hardware_parameters.at("robot_prefix");
-  } catch (const std::exception& e) {
-    RCLCPP_ERROR(rclcpp::get_logger("StaubliHardwareInterface"),
-        "Failed to get robot_prefix parameter: %s", e.what());
+  for (const auto & [handle, buffer] : state_bindings_) {
+    std::ignore = set_state(handle, *buffer, true);
   }
+}
 
-  // Export joint command interfaces (position & velocity)
-  for (size_t i = 0; i < num_joints_; ++i) {
-    const auto & joint_info = info_.joints[i];
-
-    command_interfaces.emplace_back(hardware_interface::CommandInterface(
-      joint_info.name, hardware_interface::HW_IF_POSITION, &hw_joint_position_commands_[i]));
-
-    command_interfaces.emplace_back(hardware_interface::CommandInterface(
-      joint_info.name, hardware_interface::HW_IF_VELOCITY, &hw_joint_velocity_commands_[i]));
-
-    // TODO(anyone): remove once acc. limits from r2c config are supported
-    command_interfaces.emplace_back(hardware_interface::CommandInterface(
-      joint_info.name, hardware_interface::HW_IF_ACCELERATION,
-        &hw_joint_acceleration_commands_[i]));
+void StaubliHardwareInterface::pull_commands()
+{
+  for (const auto & [handle, buffer] : command_bindings_) {
+    std::ignore = get_command(handle, *buffer, true);
   }
+}
 
-  // Export GPIO command interfaces
-  for (size_t i = 0; i < hw_digital_output_commands_.size(); ++i) {
-    command_interfaces.emplace_back(hardware_interface::CommandInterface(
-      robot_prefix + "gpio",
-      "digital_output_" + std::to_string(i),
-      &hw_digital_output_commands_[i]));
+void StaubliHardwareInterface::push_commands()
+{
+  for (const auto & [handle, buffer] : command_bindings_) {
+    std::ignore = set_command(handle, *buffer, true);
   }
-
-  for (size_t i = 0; i < hw_analog_output_commands_.size(); ++i) {
-    command_interfaces.emplace_back(hardware_interface::CommandInterface(
-      robot_prefix + "gpio",
-      "analog_output_" + std::to_string(i),
-      &hw_analog_output_commands_[i]));
-  }
-
-  return command_interfaces;
 }
 
 hardware_interface::return_type StaubliHardwareInterface::read(
@@ -410,6 +389,9 @@ hardware_interface::return_type StaubliHardwareInterface::read(
     if (!update_state(state_msg_)) {
         return hardware_interface::return_type::ERROR;
     }
+
+    // Publish internal state to the ros2_control state interfaces
+    push_states();
 
     return hardware_interface::return_type::OK;
 }
@@ -432,6 +414,9 @@ hardware_interface::return_type StaubliHardwareInterface::write(
             return hardware_interface::return_type::ERROR;
         }
     }
+
+    // Fetch latest commands from the ros2_control command interfaces
+    pull_commands();
 
     // Create command message
     RobotCommandMessage cmd_msg;
@@ -605,11 +590,12 @@ hardware_interface::return_type StaubliHardwareInterface::perform_command_mode_s
     }
 
     // Safe-initialize position commands to current position; reset velocity/acceleration.
-    // Use std::copy / std::fill (no reallocation) to keep raw pointers in CommandInterfaces valid.
+    // Use std::copy / std::fill (no reallocation) to keep the interface bindings valid.
     std::copy(hw_joint_positions_.begin(), hw_joint_positions_.end(),
                 hw_joint_position_commands_.begin());
     std::fill(hw_joint_velocity_commands_.begin(), hw_joint_velocity_commands_.end(), 0.0);
     std::fill(hw_joint_acceleration_commands_.begin(), hw_joint_acceleration_commands_.end(), 0.0);
+    push_commands();
 
     // Save new mode and log the switch
     RCLCPP_INFO(rclcpp::get_logger("StaubliHardwareInterface"),

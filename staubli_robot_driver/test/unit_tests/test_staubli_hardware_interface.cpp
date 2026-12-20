@@ -62,11 +62,11 @@ TEST_F(StaubliHardwareInterfaceTest, Configuration)
 
   // Instance of hardware interface
   auto hardware_interface = std::make_unique<StaubliHardwareInterface>();
-  auto params = createParams();
+  std::vector<hardware_interface::StateInterface::ConstSharedPtr> state_interfaces;
+  std::vector<hardware_interface::CommandInterface::SharedPtr> command_interfaces;
 
-  // Initialize first
-  auto init_result = hardware_interface->on_init(params);
-  ASSERT_EQ(init_result, hardware_interface::CallbackReturn::SUCCESS);
+  // Initialize and export interfaces first
+  ASSERT_TRUE(init_and_export(*hardware_interface, state_interfaces, command_interfaces));
 
   // Configuration would fail without actual robot
   rclcpp_lifecycle::State previous_state;
@@ -85,11 +85,11 @@ TEST_F(StaubliHardwareInterfaceTest, ConfigurationShouldFailWithoutRobot)
   // This test is disabled because it requires an actual robot connection
   // In a real deployment, the robot would need to be available
   auto hardware_interface = std::make_unique<StaubliHardwareInterface>();
-  auto params = createParams();
+  std::vector<hardware_interface::StateInterface::ConstSharedPtr> state_interfaces;
+  std::vector<hardware_interface::CommandInterface::SharedPtr> command_interfaces;
 
-  // Initialize first
-  auto init_result = hardware_interface->on_init(params);
-  ASSERT_EQ(init_result, hardware_interface::CallbackReturn::SUCCESS);
+  // Initialize and export interfaces first
+  ASSERT_TRUE(init_and_export(*hardware_interface, state_interfaces, command_interfaces));
 
   // Configuration would fail without actual robot
   rclcpp_lifecycle::State previous_state;
@@ -134,40 +134,31 @@ TEST_F(StaubliHardwareInterfaceTest, PluginLoadingAndInitialization)
  */
 TEST_F(StaubliHardwareInterfaceTest, InterfaceExport)
 {
-  // Initialize & configure
+  // Initialize & export (interfaces are created from the hardware description)
   auto hardware_interface = std::make_unique<StaubliHardwareInterface>();
-  auto params = createParams();
-  auto init_result = hardware_interface->on_init(params);
-  ASSERT_EQ(init_result, hardware_interface::CallbackReturn::SUCCESS);
+  std::vector<hardware_interface::StateInterface::ConstSharedPtr> state_interfaces;
+  std::vector<hardware_interface::CommandInterface::SharedPtr> command_interfaces;
+  ASSERT_TRUE(init_and_export(*hardware_interface, state_interfaces, command_interfaces));
 
-  // Export command interfaces
-  auto command_interfaces = hardware_interface->export_command_interfaces();
-  // 6 joints * [ 4 : 2 interfaces (pos & vel) + 1 interface for ACC (limits only) ]
-  // + 16 digital outputs + 2 analog outputs = 42
-  EXPECT_EQ(command_interfaces.size(), 36);
-
+  // 6 joints * 3 interfaces (pos, vel, acc for limits only) = 18
+  // + 16 digital outputs + 2 analog outputs = 36
+  EXPECT_EQ(command_interfaces.size(), 36u);
   if (command_interfaces.size() != 36) {
     std::cerr << "Command interfaces:" << std::endl;
     for (const auto& interface : command_interfaces) {
-      std::cerr << " - " << interface.get_name() << std::endl;
+      std::cerr << " - " << interface->get_name() << std::endl;
     }
   }
 
-  // Export state interfaces
-  auto state_interfaces = hardware_interface->export_state_interfaces();
   // 6 joints * 3 interfaces (18)
   // + 16 digital inputs + 2 analog inputs (18)
   // + 10 supervisory interfaces (robot mode, error code, etc.)
   //       = 46
-  // If we use IO cmd feedback :
-  // + 16 digital outputs + 2 analog outputs
-  //       = 64
-  EXPECT_EQ(state_interfaces.size(), 46);
-
+  EXPECT_EQ(state_interfaces.size(), 46u);
   if (state_interfaces.size() != 46) {
     std::cerr << "State interfaces:" << std::endl;
     for (const auto& interface : state_interfaces) {
-      std::cerr << " - " << interface.get_name() << std::endl;
+      std::cerr << " - " << interface->get_name() << std::endl;
     }
   }
 
@@ -178,19 +169,19 @@ TEST_F(StaubliHardwareInterfaceTest, InterfaceExport)
   bool found_joint1_vel_state = false;
 
   for (const auto& interface : command_interfaces) {
-    if (interface.get_name() == "joint_1/position") {
+    if (interface->get_name() == "joint_1/position") {
       found_joint1_pos_cmd = true;
     }
-    if (interface.get_name() == "joint_1/velocity") {
+    if (interface->get_name() == "joint_1/velocity") {
       found_joint1_vel_cmd = true;
     }
   }
 
   for (const auto& interface : state_interfaces) {
-    if (interface.get_name() == "joint_1/position") {
+    if (interface->get_name() == "joint_1/position") {
       found_joint1_pos_state = true;
     }
-    if (interface.get_name() == "joint_1/velocity") {
+    if (interface->get_name() == "joint_1/velocity") {
       found_joint1_vel_state = true;
     }
   }
@@ -208,13 +199,13 @@ TEST_F(StaubliHardwareInterfaceTest, InterfaceExport)
 
 
   for (const auto& interface : state_interfaces) {
-    if (interface.get_name() == supervision_gpio_name + "/operation_mode") {
+    if (interface->get_name() == supervision_gpio_name + "/operation_mode") {
       found_operation_mode = true;
     }
-    if (interface.get_name() == supervision_gpio_name + "/operation_mode_status") {
+    if (interface->get_name() == supervision_gpio_name + "/operation_mode_status") {
       found_operation_mode_status = true;
     }
-    if (interface.get_name() == supervision_gpio_name + "/safety_status") {
+    if (interface->get_name() == supervision_gpio_name + "/safety_status") {
       found_safety_status = true;
     }
   }
@@ -233,13 +224,12 @@ TEST_F(StaubliHardwareInterfaceTest, LifecycleTransitions)
   ASSERT_TRUE(start_mock_robot());
   rclcpp::sleep_for(std::chrono::milliseconds(100));
 
-  // This test is disabled because it requires an actual robot connection
   auto hardware_interface = std::make_unique<StaubliHardwareInterface>();
-  auto params = createParams();
+  std::vector<hardware_interface::StateInterface::ConstSharedPtr> state_interfaces;
+  std::vector<hardware_interface::CommandInterface::SharedPtr> command_interfaces;
 
-  // Initialize
-  auto init_result = hardware_interface->on_init(params);
-  ASSERT_EQ(init_result, hardware_interface::CallbackReturn::SUCCESS);
+  // Initialize and export interfaces
+  ASSERT_TRUE(init_and_export(*hardware_interface, state_interfaces, command_interfaces));
 
   // Configure
   rclcpp_lifecycle::State previous_state;
@@ -258,21 +248,21 @@ TEST_F(StaubliHardwareInterfaceTest, LifecycleTransitions)
 
   // Check that state interfaces have been updated
   double joint1_pos = 0.0;
-  bool found = read_state_interface(hardware_interface->export_state_interfaces(),
+  bool found = read_state_interface(state_interfaces,
     "joint_1/position", joint1_pos);
   EXPECT_TRUE(found);
   EXPECT_NEAR(joint1_pos, 0.1, float32_precision);  // Position interface should have been updated
 
   double joint1_vel = 0.0;
-  found = read_state_interface(hardware_interface->export_state_interfaces(),
+  found = read_state_interface(state_interfaces,
     "joint_1/velocity", joint1_vel);
   EXPECT_TRUE(found);
   EXPECT_NEAR(joint1_vel, 0.01, float32_precision);  // Velocity interface should have been updated
 
   // Update command interfaces to some values
-  for (auto& cmd_interface : hardware_interface->export_command_interfaces()) {
-    if (cmd_interface.get_name().find("position") != std::string::npos) {
-      ASSERT_TRUE(cmd_interface.set_value(1.0));
+  for (auto& cmd_interface : command_interfaces) {
+    if (cmd_interface->get_name().find("position") != std::string::npos) {
+      ASSERT_TRUE(cmd_interface->set_value(1.0));
     }
   }
 

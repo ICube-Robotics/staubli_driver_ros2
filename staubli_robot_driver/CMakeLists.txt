@@ -48,7 +48,7 @@ endforeach()
 find_package(backward_ros REQUIRED)
 
 # ASIO for networking and async sockets
-find_package(Boost REQUIRED COMPONENTS system)
+find_package(Boost REQUIRED)  # Asio is header-only (Boost.System is header-only since 1.69)
 
 # Library sources
 set(LIBRARY_SOURCES
@@ -71,12 +71,15 @@ add_library(${PROJECT_NAME} SHARED ${LIBRARY_SOURCES})
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
-  ${asio_SOURCE_DIR}/asio/include
 )
-ament_target_dependencies(${PROJECT_NAME} ${DEPENDENCIES})
+set(DEPENDENCY_TARGETS "")
+foreach(DEPENDENCY ${DEPENDENCIES})
+  list(APPEND DEPENDENCY_TARGETS ${${DEPENDENCY}_TARGETS})
+endforeach()
 
-target_link_libraries(${PROJECT_NAME}
-    Boost::system
+target_link_libraries(${PROJECT_NAME} PUBLIC
+  ${DEPENDENCY_TARGETS}
+  Boost::headers
 )
 
 # Hardware interface library
@@ -87,9 +90,9 @@ target_include_directories(${PROJECT_NAME}_hardware_interface PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
-ament_target_dependencies(${PROJECT_NAME}_hardware_interface ${DEPENDENCIES})
-target_link_libraries(${PROJECT_NAME}_hardware_interface
+target_link_libraries(${PROJECT_NAME}_hardware_interface PUBLIC
   ${PROJECT_NAME}
+  ${DEPENDENCY_TARGETS}
 )
 
 # Install headers
@@ -192,6 +195,8 @@ ament_export_dependencies(
   hardware_interface
   pluginlib
   rclcpp_lifecycle
+  realtime_tools
+  Boost
 )
 
 # Simple message receiver executable (for testing VAL3 communication)
